@@ -40,3 +40,4 @@ EXPOSE 3000
 
 # Run migrations then start the server
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/index.js"]
+

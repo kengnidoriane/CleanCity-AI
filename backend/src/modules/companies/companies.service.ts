@@ -3,13 +3,11 @@ import nodemailer from 'nodemailer'
 import { prisma } from '../../lib/prisma'
 import type { RegisterCompanyInput } from './companies.schema'
 
-/** Generate a random temporary password */
 function generateTempPassword(): string {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
   return Array.from({ length: 12 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
 }
 
-/** Send credentials email to the new company */
 async function sendCredentialsEmail(email: string, name: string, password: string): Promise<void> {
   const transporter = nodemailer.createTransport({
     host: process.env['SMTP_HOST'] ?? 'smtp.gmail.com',
@@ -30,36 +28,40 @@ async function sendCredentialsEmail(email: string, name: string, password: strin
 
 export class CompaniesService {
   async register(input: RegisterCompanyInput) {
-    // 1. Check email uniqueness
+    const city = await prisma.city.findUnique({ where: { id: input.cityId } })
+    if (!city) throw { status: 404, message: 'City not found' }
+
     const existing = await prisma.user.findUnique({ where: { email: input.email } })
     if (existing) throw { status: 409, message: 'Email already in use' }
 
-    // 2. Generate temporary password
     const tempPassword = generateTempPassword()
     const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id })
 
-    // 3. Create company record
-    const company = await prisma.company.create({
-      data: {
-        name: input.name,
-        email: input.email,
-        phone: input.phone,
-        cityId: input.cityId,
-      },
+    // Atomic: company + user created together or not at all
+    const { company } = await prisma.$transaction(async (tx) => {
+      const company = await tx.company.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          phone: input.phone,
+          cityId: input.cityId,
+        },
+      })
+
+      await tx.user.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          role: 'COMPANY',
+          cityId: input.cityId,
+        },
+      })
+
+      return { company }
     })
 
-    // 4. Create user account for the company
-    await prisma.user.create({
-      data: {
-        name: input.name,
-        email: input.email,
-        passwordHash,
-        role: 'COMPANY',
-        cityId: input.cityId,
-      },
-    })
-
-    // 5. Send credentials email — fire and forget
+    // Email is fire-and-forget — a delivery failure must not roll back the registration
     sendCredentialsEmail(input.email, input.name, tempPassword)
       .catch(err => console.error('Failed to send credentials email:', err))
 

@@ -1,4 +1,5 @@
 import math
+import os
 from typing import List, Optional
 from ortools.constraint_solver import routing_enums_pb2
 from ortools.constraint_solver import pywrapcp
@@ -94,6 +95,7 @@ def cluster_stops(stops: List[Stop]) -> List[Stop]:
 # ─────────────────────────────────────────
 
 AVERAGE_SPEED_KMH = 30  # Average truck speed in urban Africa
+SOLVER_TIME_LIMIT_SECONDS = int(os.environ.get("SOLVER_TIME_LIMIT_SECONDS", "5"))
 
 def optimize_route(stops: List[Stop]) -> dict:
     """
@@ -146,7 +148,7 @@ def optimize_route(stops: List[Stop]) -> dict:
     search_params = pywrapcp.DefaultRoutingSearchParameters()
     search_params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     search_params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    search_params.time_limit.seconds = 5  # Max 5 seconds to find solution
+    search_params.time_limit.seconds = SOLVER_TIME_LIMIT_SECONDS
 
     # Step 6 — Solve
     solution = routing.SolveWithParameters(search_params)
