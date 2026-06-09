@@ -16,8 +16,8 @@ vi.mock('../middlewares/authenticate', () => ({
   requireRole: () => (_req: any, _res: any, next: any) => next(),
 }))
 
-vi.mock('../lib/prisma', () => ({
-  prisma: {
+vi.mock('../lib/prisma', () => {
+  const client: any = {
     collectionRoute: {
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -34,13 +34,11 @@ vi.mock('../lib/prisma', () => ({
     user: {
       findUnique: vi.fn(),
     },
-    $transaction: vi.fn((fn: any) => fn({
-      collectionRoute: { update: vi.fn() },
-      truck: { update: vi.fn() },
-      wasteReport: { updateMany: vi.fn() },
-    })),
-  },
-}))
+    // Interactive transaction: run the callback with the same mocked client as tx
+    $transaction: vi.fn((fn: any) => fn(client)),
+  }
+  return { prisma: client }
+})
 
 vi.mock('../lib/ai-client', () => ({
   callOptimizeRoute: vi.fn(),

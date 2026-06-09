@@ -15,8 +15,11 @@ vi.mock('../middlewares/authenticate', () => ({
   requireRole: () => (_req: any, _res: any, next: any) => next(),
 }))
 
-vi.mock('../lib/prisma', () => ({
-  prisma: {
+vi.mock('../lib/prisma', () => {
+  const client: any = {
+    city: {
+      findUnique: vi.fn(),
+    },
     company: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -26,8 +29,11 @@ vi.mock('../lib/prisma', () => ({
       create: vi.fn(),
       findUnique: vi.fn(),
     },
-  },
-}))
+    // Interactive transaction: run the callback with the same mocked client as tx
+    $transaction: vi.fn((fn: any) => fn(client)),
+  }
+  return { prisma: client }
+})
 
 vi.mock('argon2', () => ({
   default: { hash: vi.fn().mockResolvedValue('hashed_password'), argon2id: 2 },
@@ -70,6 +76,7 @@ describe('POST /api/companies — US-M08 company registration', () => {
       cityId: CITY_ID,
     }
 
+    vi.mocked(prisma.city.findUnique).mockResolvedValue({ id: CITY_ID } as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.company.create).mockResolvedValue(mockCompany as any)
     vi.mocked(prisma.user.create).mockResolvedValue(mockUser as any)
@@ -89,6 +96,7 @@ describe('POST /api/companies — US-M08 company registration', () => {
   })
 
   it('should return 409 if email already exists', async () => {
+    vi.mocked(prisma.city.findUnique).mockResolvedValue({ id: CITY_ID } as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'existing' } as any)
 
     const res = await request(app)
@@ -102,6 +110,22 @@ describe('POST /api/companies — US-M08 company registration', () => {
 
     expect(res.status).toBe(409)
     expect(res.body.message).toBe('Email already in use')
+  })
+
+  it('should return 404 if city does not exist', async () => {
+    vi.mocked(prisma.city.findUnique).mockResolvedValue(null)
+
+    const res = await request(app)
+      .post('/api/companies')
+      .send({
+        name: 'CleanCo Dakar',
+        email: 'contact@cleanco.sn',
+        phone: '+221700000000',
+        cityId: CITY_ID,
+      })
+
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('City not found')
   })
 
   it('should return 400 if required fields are missing', async () => {

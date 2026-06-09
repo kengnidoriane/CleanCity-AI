@@ -5,7 +5,6 @@ import type { CreateReportInput, UpdateStatusInput } from './reports.schema'
 
 export class ReportsService {
   async create(input: CreateReportInput, userId: string, photo?: Express.Multer.File) {
-    // 1. Upload photo to Supabase Storage if provided
     let photoUrl = ''
     if (photo) {
       const fileName = `reports/${userId}/${Date.now()}-${photo.originalname}`
@@ -22,8 +21,7 @@ export class ReportsService {
       photoUrl = data.publicUrl
     }
 
-    // 2. Create report in database
-    const report = await prisma.wasteReport.create({
+    return prisma.wasteReport.create({
       data: {
         userId,
         photoUrl,
@@ -35,8 +33,6 @@ export class ReportsService {
         status: 'PENDING',
       },
     })
-
-    return report
   }
 
   async getAuditTrail(cityId: string, filters: {
@@ -97,7 +93,8 @@ export class ReportsService {
     return [header, ...rows].join('\n')
   }
 
-  async findByCity(cityId: string, filters: {    status?: string
+  async findByCity(cityId: string, filters: {
+    status?: string
     wasteType?: string
     severity?: string
   }) {
@@ -112,7 +109,8 @@ export class ReportsService {
     })
   }
 
-  async findByUser(userId: string) {    return prisma.wasteReport.findMany({
+  async findByUser(userId: string) {
+    return prisma.wasteReport.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
     })
@@ -137,21 +135,20 @@ export class ReportsService {
       },
     })
 
-    // Send push notification to citizen when waste is collected
+    // Push notification is fire-and-forget — failure must not affect the status update
     if (input.status === 'COLLECTED') {
-      const citizen = await prisma.user.findUnique({
+      prisma.user.findUnique({
         where: { id: report.userId },
         select: { pushToken: true },
-      })
-
-      if (citizen?.pushToken) {
-        const date = report.createdAt.toLocaleDateString('en-GB')
-        // Fire and forget — notification failure must not block the status update
-        sendPushNotification(
-          citizen.pushToken,
-          `Your waste report from ${date} has been collected. Thank you!`
-        ).catch(err => console.error('Push notification failed:', err))
-      }
+      }).then(citizen => {
+        if (citizen?.pushToken) {
+          const date = report.createdAt.toLocaleDateString('en-GB')
+          sendPushNotification(
+            citizen.pushToken,
+            `Your waste report from ${date} has been collected. Thank you!`
+          ).catch(err => console.error('Push notification failed:', err))
+        }
+      }).catch(() => { /* non-blocking */ })
     }
 
     return updated
